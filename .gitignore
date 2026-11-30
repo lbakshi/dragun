@@ -70,6 +70,7 @@ node_modules/
 # ML artifacts (keep out of git; use S3/HF)
 # Private source dialogue and derived training data
 /dataset
+/artifacts/
 *.safetensors
 *.gguf
 *.pt
