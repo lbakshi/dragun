@@ -21,9 +21,17 @@ gateway="$experiment_dir/bridge/gateway.py"
 # A bridge started before the experiment was moved keeps its original argv.
 previous_gateway="$checkout_root/engineering/inference/minicpm-omni/gateway.py"
 
-if [[ $# != 1 || ( "$1" != --dry-run && "$1" != --remove && "$1" != --remove-backup ) ]]; then
-  echo "Usage: $0 --dry-run|--remove|--remove-backup" >&2
+if [[ $# -lt 1 || ( "$1" != --dry-run && "$1" != --remove && "$1" != --remove-backup ) || ( $# != 1 && $# != 3 ) ]]; then
+  echo "Usage: $0 --dry-run|--remove [--gateway-path /absolute/path/to/gateway.py] | --remove-backup" >&2
   exit 2
+fi
+extra_gateway=''
+if [[ $# == 3 ]]; then
+  if [[ "$1" == --remove-backup || "$2" != --gateway-path || "$3" != /* || "$3" == *[[:space:]]* ]]; then
+    echo 'Use --gateway-path with an absolute path without spaces, only for dry-run or remove.' >&2
+    exit 2
+  fi
+  extra_gateway=$3
 fi
 
 if [[ "$1" == --remove-backup ]]; then
@@ -57,7 +65,7 @@ for path in "${paths[@]}"; do
 done
 
 # Match the executable path, not a port or a generic process name.
-pids=$(ps -axo pid=,command= | awk -v exe="$server" -v gateway="$gateway" -v previous="$previous_gateway" '$2 == exe || $3 == gateway || $3 == previous {print $1}')
+pids=$(ps -axo pid=,command= | awk -v exe="$server" -v gateway="$gateway" -v previous="$previous_gateway" -v extra="$extra_gateway" '$2 == exe || $3 == gateway || $3 == previous || (extra != "" && $3 == extra) {print $1}')
 if [[ -n "$pids" ]]; then
   echo "Matching model or bridge PID(s): $pids"
   if [[ "$1" == --remove ]]; then

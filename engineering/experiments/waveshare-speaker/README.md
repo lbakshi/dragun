@@ -4,8 +4,8 @@ This device-specific experiment keeps the bridge, firmware patches, and
 runtime fix together for this speaker. It is not Dragun's general inference
 path.
 
-The target is the Waveshare ESP32-S3-AUDIO-Board running the official XiaoZhi
-v2.6.0 board image. The Mac bridge speaks its version-1 WebSocket protocol and
+The target is the Waveshare ESP32-S3-AUDIO-Board running a custom application
+built from XiaoZhi v2.6.0. The Mac bridge speaks its version-1 WebSocket protocol and
 connects to `llama-omni-server` using its `/backend` streaming protocol. The
 board sends 16 kHz mono Opus; the bridge sends 16 kHz float32 PCM to the model
 and converts 24 kHz float32 output back to Opus. For camera input the bridge
@@ -86,6 +86,20 @@ configure with `cmake -B build -DCMAKE_BUILD_TYPE=Release` and build with
 model-file instructions to obtain the Q4 model and its audio, vision, TTS, and
 token-to-wave files. Neither the weights nor the SDK is stored here.
 
+For the exact model snapshot used here, install the Hugging Face CLI and run:
+
+```sh
+hf download openbmb/MiniCPM-o-4_5-gguf \
+  --revision 47eeee5b877167846601d816a192f9a2ee62fc25 \
+  --local-dir /private/tmp/dragun-minicpm-model \
+  --include 'MiniCPM-o-4_5-Q4_K_M.gguf' 'audio/*' 'vision/*' 'tts/*' 'token2wav-gguf/*'
+```
+
+The launcher expects the runtime checkout at `/private/tmp/dragun-minicpm-omni`
+and the model directory above. Clone and check out the pinned runtime revision
+at that location before applying the patch and building. The full set of model
+files requires several gigabytes of space.
+
 Before flashing, verify the device, active OTA slot, and a private recovery
 backup; the application-only update used for this board preserves NVS. A build
 alone does not verify the physical device or its camera.
@@ -121,12 +135,45 @@ place of `bridge`. The bridge tests use local loopback sockets and libopus.
 
 ## Teardown
 
-`bash engineering/experiments/waveshare-speaker/scripts/teardown.sh --dry-run` previews the
-specific temporary paths and matching model/bridge processes. Use `--remove`
-when ready to stop them and delete the experiment's downloaded files, outputs,
-and service token. It intentionally retains the board recovery backup; only
-`--remove-backup` deletes that separately. Neither command reflashes the board.
-The launcher isolates new server temporary files under its service directory.
+These commands work from any checkout containing this experiment. Set
+`experiment` to its absolute path; run a dry run and inspect the listed PIDs
+and paths before removing anything:
+
+```sh
+experiment="$(git rev-parse --show-toplevel)/engineering/experiments/waveshare-speaker"
+bash "$experiment/scripts/teardown.sh" --dry-run
+```
+
+If the bridge was launched from another checkout, find its exact script path
+with `lsof -nP -iTCP:19061 -sTCP:LISTEN` and `ps -p <PID> -o command=` (use
+the actual bridge port). Supply the absolute `gateway.py` path shown in that
+command, even if the old checkout no longer exists. Paths containing spaces
+are not supported by this process matcher. For the bridge started before this
+experiment was reorganized, the original path ended in
+`engineering/inference/minicpm-omni/gateway.py`:
+
+```sh
+gateway_path='<absolute path to the running gateway.py>'
+bash "$experiment/scripts/teardown.sh" --dry-run --gateway-path "$gateway_path"
+# After reviewing the output, when ready:
+bash "$experiment/scripts/teardown.sh" --remove --gateway-path "$gateway_path"
+```
+
+Omit `--gateway-path` if the bridge was started from this checkout. `--remove`
+stops the matching processes and deletes the listed temporary downloads and
+outputs, so a later restart requires rebuilding the runtime and downloading the
+model again as described above. To stop a launcher started in a terminal without
+deleting those files, press Ctrl-C instead. The separate `--remove-backup` option
+deletes the board recovery backup; normal teardown retains it. Neither operation
+reflashes the board. The launcher isolates new server temporary files under its
+service directory.
+
+To set up again from another checkout, get this experiment from `main`, restore
+or rebuild the runtime and model at the documented paths, install the bridge
+dependency, then follow **Run** with the Mac's current LAN address and board
+MAC. If the Mac's address or provisioning port changed, update the board's OTA
+URL; otherwise its saved Wi-Fi and OTA settings remain on the board. The bridge
+token is supplied by local provisioning when the board connects.
 
 These paths are specific to this Mac's experiment and `/private/tmp` can be
 cleared by the operating system. Keep a separate private copy of the recovery
